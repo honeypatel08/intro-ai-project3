@@ -2,47 +2,50 @@ import numpy as np
 from features import load_dataset, regression_data
 
 '''
-split_data divides dataset into training and testing sets.
-80% of trials will be used for training and 20% of trials will be used for testing. 
+split_by_ship divides the dataset into training, validation, and testing sets. 
+All states from the same trial stay in the same set. 
 '''
-def split_data(X, y, groups, fraction=0.2, seed=440):
-    # trial IDs
+def split_by_ship(X, y, groups, seed=440):
     unique_trials = np.unique(groups)
-
-    # shuffle unique trial IDs
     random = np.random.default_rng(seed)
     shuffled_trials = random.permutation(unique_trials)
 
-    # number of testing trials 
-    test_size = int(len(unique_trials) * fraction)
-    test_trials = shuffled_trials[:test_size]
-    train_trials = shuffled_trials[test_size:]
+    total = len(unique_trials)
+    train_size = int(0.70 * total)
+    val_size = max(1, int(0.15 * total))
 
-    # Find which states belong to each group 
+    if train_size + val_size >= total:
+        train_size = total - 2
+        val_size = 1
+
+    train_trials = shuffled_trials[:train_size]
+    val_trials = shuffled_trials[train_size:train_size + val_size]
+    test_trials = shuffled_trials[train_size + val_size:]
+
     train_indices = np.isin(groups, train_trials)
+    val_indices = np.isin(groups, val_trials)
     test_indices = np.isin(groups, test_trials)
 
-    # Create training and testing dataset
-    X_train = X[train_indices]
-    X_test = X[test_indices]
-    y_train = y[train_indices]
-    y_test = y[test_indices]
-
-    return X_train, X_test, y_train, y_test
+    return(
+        X[train_indices], X[val_indices], X[test_indices],
+        y[train_indices], y[val_indices], y[test_indices]
+    )
 
 '''
-normalize_data helps standarize the features, it calculates mean and standard deviation using training dataset.
+normalize_data helps standarize the features using trainining data. 
+The same mean and standard deviation are applied to validation and testing data. 
 '''
-def normalize_data(X_train, X_test):
+def normalize_data(X_train, X_val, X_test):
     mean = np.mean(X_train, axis=0)
     std_dev = np.std(X_train, axis=0)
     std_dev[std_dev==0] = 1
     X_train_norm = (X_train - mean) / std_dev
+    X_val_norm = (X_val - mean) / std_dev
     X_test_norm = (X_test - mean) / std_dev
-    return X_train_norm, X_test_norm, mean, std_dev
+    return X_train_norm, X_val_norm, X_test_norm, mean, std_dev
 
 '''
-prepare_data loads collected epsisodes, extracts improved strategy states, and prepares the datasets. 
+prepare_data loads collected epsisodes and prepares training, validation, and testing datasets. 
 '''
 def prepare_data():
     # Load collected episodes
@@ -50,25 +53,31 @@ def prepare_data():
 
     # Extract fearures
     X, y, groups = regression_data(episodes)
+    print("Number of unique trials:", len(np.unique(groups)))
+    print("Unique trial IDs:", np.unique(groups))
 
     print("Part 2 - Data Preparation")
     print("Total improved states:", len(X))
     print("Number of features:", X.shape[1])
     print("Average remaining moves:", np.mean(y))
 
-    # Split into training and testing dataset
-    X_train, X_test, y_train, y_test = split_data(X, y, groups)
+    # Split data by ship/trial
+    X_train, X_val, X_test, y_train, y_val, y_test = split_by_ship(X, y, groups)
 
     # Normalize features
-    X_train, X_test, mean, std_dev = normalize_data(X_train, X_test) 
+    X_train, X_val, X_test, mean, std_dev = normalize_data(X_train, X_val, X_test) 
 
     print("\nTraining data")
     print("Training states:", len(X_train))
 
+    print("\nValidation data")
+    print("Validation states:", len(X_val))
+
     print("\nTesting data")
     print("Testing states:", len(X_test))
 
-    return X_train, X_test, y_train, y_test
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
 '''
 baseline_predictor predicts the same number of remaining moves for every state.
 The prediction is the average remaining moves from training dataset.
@@ -114,6 +123,47 @@ def linear_regression(X_train, y_train, learning_rate=0.05, iterations=10000):
         weights = weights - learning_rate * gradient
     return weights, losses
 
+def linear_regression_normal(X_train, y_train):
+    X = add_intercept(X_train)
+    weights = np.linalg.lstsq(X, y_train, rcond=None)[0]
+    return weights
+
+def ridge_regression(X_train, y_train, penalty):
+    X = add_intercept(X_train)
+    matrix = X.T @ X
+    identity = np.eye(matrix.shape[0])
+    identity[0, 0] = 0
+    matrix = matrix + penalty * identity
+    weights = np.linalg.solve(matrix, X.T @ y_train)
+    return weights 
+
+def choose_ridge_penalty(X_train, y_train, X_val, y_val):
+    penalties = [0.01, 0.1, 1, 10, 100]
+    best_penalty = None
+    best_rmse = float("inf")
+    best_weights = None
+
+    for penalty in penalties:
+        weights = ridge_regression(X_train, y_train, penalty)
+        predictions = predict(X_val, weights)
+        rmse = np.sqrt(np.mean((y_val - predictions) ** 2))
+        print("Penalty:", penalty, "Validation RMSE:", round(rmse, 4))
+        if rmse < best_rmse:
+            best_rmse = rmse
+            best_penalty = penalty
+            best_weights = weights
+    print("\nBest penalty:", best_penalty)
+    print("Best validation RMSE:", round(best_rmse, 4))
+    return best_weights, best_penalty
+
+'''
+random_predictor samples values from the training labels. 
+'''
+def random_predictor(y_train, y_test, seed=440):
+    random = np.random.default_rng(seed)
+    predictions = random.choice(y_train, size=len(y_test), replace=True)
+    return predictions 
+
 '''
 predict uses learned weights to predict remaining moves for new states
 '''
@@ -142,33 +192,83 @@ def evaluate_model(y_actual, y_predicted):
     print("R-squared:", round(r_squared, 4))
     return mae, rmse, r_squared
 
-if __name__ == "__main__":
-    # Prepare training and testing data 
-    X_train, X_test, y_train, y_test = prepare_data()
+
+def rmse(y_actual, y_predicted):
+    return np.sqrt(np.mean((y_actual - y_predicted) ** 2))
+
+def repeat_random_splits():
+    dataset = load_dataset()
+    X, y, groups = regression_data(dataset)
+
+    seeds = [440, 441, 442, 443, 444]
+    results = []
+
+    for seed in seeds:
+        print("\n")
+        print(f"RANDOM SPLIT: SEED {seed}")
+        # Split by ship, not by individual state
+        (X_train, X_val, X_test, y_train, y_val, y_test) = split_by_ship(X, y, groups, seed=seed)
+
+        # Normalize using training data only
+        X_train, X_val, X_test, mean, std_dev = normalize_data(X_train, X_val, X_test)
+
+        print(f"Training states: {len(y_train)}")
+        print(f"Validation states: {len(y_val)}")
+        print(f"Testing states: {len(y_test)}")
+
+        # Train linear regression using all six features 
+        weights = linear_regression_normal(X_train, y_train)
+
+        predictions = predict(X_test, weights)
+        score = rmse(y_test, predictions)
+        results.append(score)
+        print("\nTest RMSE: {score:.4f}")
     
-    # Baseline Predictor Model
+    # Summarize results for all splits
+    print("\nRepeated Split Summary")
+    print(f"Average Test RMSE: {np.mean(results):.4f}")
+    print(f"Standard Deviation: {np.std(results):.4f}")
+
+
+if __name__ == "__main__":
+    # Prepare training, validation and testing data 
+    X_train, X_val, X_test, y_train, y_val, y_test = prepare_data()
+    
+    # Baseline Predictor 
     print("\nBaseline Predictor")
     baseline_predictions = baseline_predictor(y_train, y_test)
     evaluate_model(y_test, baseline_predictions)
 
-    # Linear Regression Model
-    print("\nLinear Regression")
+    # Random Predictor 
+    print("\nRandom Predictor")
+    random_predictions = random_predictor(y_train, y_test)
+    evaluate_model(y_test, random_predictions)
+
+    # Linear Regression using gradient descent 
+    print("\nLinear Regression - Gradient Descent")
     weights, losses = linear_regression(X_train, y_train, learning_rate=0.05, iterations=10000)
     # Predict remaining moves
-    regression_predictions = predict(X_test, weights)
+    predictions = predict(X_test, weights)
     # Evaluate linear regression model
-    evaluate_model(y_test, regression_predictions)
+    evaluate_model(y_test, predictions)
+    print("Initial training loss:", round(losses[0], 4))
+    print("Final training loss:", round(losses[-1], 4))
+
+    # Linear Regression using normal equations
+    print("\nLinear Regression - Normal Equations")
+    normal_weights = linear_regression_normal(X_train, y_train) 
+    normal_predictions = predict(X_test, normal_weights)
+    evaluate_model(y_test, normal_predictions)
+
+    # Ridge regression
+    print("\nRidge Regression")
+    ridge_weights, best_penalty = choose_ridge_penalty(X_train, y_train, X_val, y_val)
+    ridge_predictions = predict(X_test, ridge_weights)
+    evaluate_model(y_test, ridge_predictions)
+
     print("\nLearned Weights:")
     feature_names = ["Intercept", "Maximum probability", "Entropy", "Possible locations", 
                      "Distance to highest probability", "Weighted average distance", "Nearby probability"]
     
     for name, weight in zip(feature_names, weights):
         print(name, ":", round(float(weight), 4))
-    
-    print("\nInitial training loss:", round(losses[0], 4))
-    print("Final training loss:", round(losses[-1], 4))
-
-    print("\nActual vs Predicted Moves")
-
-    for actual, predicted in zip(y_test[:10], regression_predictions[:10]):
-        print("Actual:", round(float(actual), 2), "Predicted:", round(float(predicted), 2))
