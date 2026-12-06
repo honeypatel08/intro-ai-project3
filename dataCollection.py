@@ -143,13 +143,13 @@ save_dataset saves all  episodes into a NumPy file.
 '''
 def save_dataset(episodes):
 
-    data_folder = Path("intro-ai-project3/data")
+    data_folder = Path(__file__).parent / "data"
     data_folder.mkdir(exist_ok=True)
 
     file_path = data_folder / "episodes.npy"
     np.save(file_path, episodes, allow_pickle=True)
 
-    print("\nDataset Saved to")
+    print("\nDataset Saved to:", file_path.resolve())
 
 '''
 print summary displays the total number of episodes and states collected for each strategy.
