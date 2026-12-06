@@ -60,7 +60,7 @@ def prepare_data():
     X_train, X_test, y_train, y_test = split_data(X, y, groups)
 
     # Normalize features
-    X_train, X_test, mean, std_dev = normalize_data(X_train, X_test) #This expect four valuses but the normalize_data returns only two. 
+    X_train, X_test, mean, std_dev = normalize_data(X_train, X_test) 
 
     print("\nTraining data")
     print("Training states:", len(X_train))
