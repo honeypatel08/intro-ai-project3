@@ -39,7 +39,7 @@ def normalize_data(X_train, X_test):
     std_dev[std_dev==0] = 1
     X_train_norm = (X_train - mean) / std_dev
     X_test_norm = (X_test - mean) / std_dev
-    return X_train_norm, X_test_norm
+    return X_train_norm, X_test_norm, mean, std_dev
 
 '''
 prepare_data loads collected epsisodes, extracts improved strategy states, and prepares the datasets. 
