@@ -1,11 +1,15 @@
 import numpy as np 
 from features import load_dataset, regression_data
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import copy 
 
 '''
-split_by_ship divides the dataset into training, validation, and testing sets. 
+split_by_trials divides the dataset into training, validation, and testing sets. 
 All states from the same trial stay in the same set. 
 '''
-def split_by_ship(X, y, groups, seed=440):
+def split_by_trial(X, y, groups, seed=440):
     unique_trials = np.unique(groups)
     random = np.random.default_rng(seed)
     shuffled_trials = random.permutation(unique_trials)
@@ -62,7 +66,7 @@ def prepare_data():
     print("Average remaining moves:", np.mean(y))
 
     # Split data by ship/trial
-    X_train, X_val, X_test, y_train, y_val, y_test = split_by_ship(X, y, groups)
+    X_train, X_val, X_test, y_train, y_val, y_test = split_by_trial(X, y, groups)
 
     # Normalize features
     X_train, X_val, X_test, mean, std_dev = normalize_data(X_train, X_val, X_test) 
@@ -196,6 +200,102 @@ def evaluate_model(y_actual, y_predicted):
 def rmse(y_actual, y_predicted):
     return np.sqrt(np.mean((y_actual - y_predicted) ** 2))
 
+'''
+NeuralNetwork creates a neural network to predict moves remaining. It uses six input features, one hiddem layer and one output.
+'''
+class NeuralNetwork(nn.Module):
+    def __init__(self, hidden_size=8):
+        super(NeuralNetwork, self).__init__()
+        self.layer_1 = nn.Linear(in_features=6, out_features=hidden_size, bias=True)
+        self.layer_2 = nn.Linear(in_features=hidden_size, out_features=1, bias=True)
+
+    def forward(self, input_tensor):
+        hidden_features = self.layer_1(input_tensor)
+        hidden_features = torch.nn.Tanh()(hidden_features)
+        prediction = self.layer_2(hidden_features)
+        return prediction 
+    
+'''
+train_neural_network trains the neural network using training data.
+The validation data is used to select best version of the model.
+'''
+def train_neural_network(X_train, y_train, X_val, y_val, hidden_size=8, epochs=500):
+    # Convert to PyTorch tensors
+    X_train_tensor = torch.tensor(X_train, dtype=torch.float32)
+    y_train_tensor = torch.tensor(y_train, dtype=torch.float32).reshape(-1, 1)
+    X_val_tensor = torch.tensor(X_val, dtype=torch.float32)
+    y_val_tensor = torch.tensor(y_val, dtype=torch.float32).reshape(-1, 1)
+
+    # Normalize target values using training data
+    y_mean = y_train_tensor.mean()
+    y_std = y_train_tensor.std()
+    y_train_scaled = (y_train_tensor - y_mean) / y_std
+    y_val_scaled = (y_val_tensor - y_mean) / y_std
+
+    torch.manual_seed(440)
+    # Create neural network
+    model = NeuralNetwork(hidden_size)
+
+    # Mean squared error for regression
+    loss_function = nn.MSELoss()
+
+    # Adam optimizer
+    optimizer = optim.Adam(model.parameters(), lr=0.01)
+
+    # Save model with lowest validation loss
+    best_val_loss = float("inf")
+    best_model = None
+    patience = 50
+    epochs_without_improvement = 0
+
+    for epoch in range(epochs):
+        # Training
+        model.train()
+        predictions = model(X_train_tensor)
+        loss = loss_function(predictions, y_train_scaled)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+        # Validation
+        model.eval()
+        with torch.no_grad():
+            val_predictions = model(X_val_tensor)
+            val_loss = loss_function(val_predictions, y_val_scaled)
+        
+        # Save best model
+        if val_loss.item() < best_val_loss:
+            best_val_loss = val_loss.item()
+            best_model = copy.deepcopy(model.state_dict())
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
+
+        # Stop if validation loss stops improving 
+        if epochs_without_improvement >= patience:
+            break
+
+        if epoch % 50 == 0:
+            print("Epoch:", epoch,
+                  "Training Loss:", round(loss.item(), 4),
+                  "Validation Loss:", round(val_loss.item(), 4))
+    # Model with best validation performance
+    model.load_state_dict(best_model)
+    return model, y_mean.item(), y_std.item()
+
+'''
+neural_network_predict uses the trained network to predict moves remaining for new states.
+'''
+def neural_network_predict(model, X, y_mean, y_std):
+    X_tensor = torch.tensor(X, dtype=torch.float32)
+    model.eval()
+    with torch.no_grad():
+        predictions = model(X_tensor)
+    # Convert predictions back to original move units
+    predictions = predictions.numpy().flatten()
+    predictions = predictions * y_std + y_mean
+    return predictions
+
 def repeat_random_splits():
     dataset = load_dataset()
     X, y, groups = regression_data(dataset)
@@ -207,7 +307,7 @@ def repeat_random_splits():
         print("\n")
         print(f"RANDOM SPLIT: SEED {seed}")
         # Split by ship, not by individual state
-        (X_train, X_val, X_test, y_train, y_val, y_test) = split_by_ship(X, y, groups, seed=seed)
+        (X_train, X_val, X_test, y_train, y_val, y_test) = split_by_trial(X, y, groups, seed=seed)
 
         # Normalize using training data only
         X_train, X_val, X_test, mean, std_dev = normalize_data(X_train, X_val, X_test)
@@ -222,13 +322,31 @@ def repeat_random_splits():
         predictions = predict(X_test, weights)
         score = rmse(y_test, predictions)
         results.append(score)
-        print("\nTest RMSE: {score:.4f}")
+        print(f"\nTest RMSE: {score:.4f}")
     
     # Summarize results for all splits
     print("\nRepeated Split Summary")
     print(f"Average Test RMSE: {np.mean(results):.4f}")
     print(f"Standard Deviation: {np.std(results):.4f}")
 
+def compare_hidden_size(X_train, y_train, X_val, y_val):
+    hidden_sizes = [4, 8, 16]
+    best_size = None 
+    best_rmse = float("inf")
+
+    for size in hidden_sizes:
+        print("\nHidden Layer Size:", size)
+        model, y_mean, y_std = train_neural_network(X_train, y_train, X_val, y_val, hidden_size=size, epochs=500)
+        predictions = neural_network_predict(model, X_val, y_mean, y_std)
+        score = rmse(y_val, predictions)
+        print("Validation RMSE:", round(score, 4))
+        if score < best_rmse:
+            best_rmse = score
+            best_size = size
+
+    print("\nBest hidden layer size:", best_size)
+    print("Best validation RMSE:", round(best_rmse, 4))
+    return best_size
 
 if __name__ == "__main__":
     # Prepare training, validation and testing data 
@@ -265,6 +383,20 @@ if __name__ == "__main__":
     ridge_weights, best_penalty = choose_ridge_penalty(X_train, y_train, X_val, y_val)
     ridge_predictions = predict(X_test, ridge_weights)
     evaluate_model(y_test, ridge_predictions)
+
+    # Repeated Random Splits 
+    print("\nRepeated Random Splits")
+    repeat_random_splits()
+
+    # Neural Network
+    print("\nNeural Network")
+    best_size = compare_hidden_size(X_train, y_train, X_val, y_val)
+    nn_model, y_mean, y_std = train_neural_network(X_train, y_train, X_val, y_val, hidden_size=best_size, epochs=500)
+    # Predict remaining moves on test data
+    nn_predictions = neural_network_predict(nn_model, X_test, y_mean, y_std)
+    # Evaluate neural network 
+    print("\nNeural Network Test Results")
+    evaluate_model(y_test, nn_predictions)
 
     print("\nLearned Weights:")
     feature_names = ["Intercept", "Maximum probability", "Entropy", "Possible locations", 
