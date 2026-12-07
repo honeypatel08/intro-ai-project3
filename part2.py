@@ -5,6 +5,11 @@ import torch.nn as nn
 import torch.optim as optim
 import copy 
 
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+GRAPH_FOLDER = Path(__file__).parent / "graphs"
+
 '''
 split_by_trials divides the dataset into training, validation, and testing sets. 
 All states from the same trial stay in the same set. 
@@ -329,6 +334,8 @@ def repeat_random_splits():
     print(f"Average Test RMSE: {np.mean(results):.4f}")
     print(f"Standard Deviation: {np.std(results):.4f}")
 
+    return seeds, results
+
 def compare_hidden_size(X_train, y_train, X_val, y_val):
     hidden_sizes = [4, 8, 16]
     best_size = None 
@@ -348,6 +355,219 @@ def compare_hidden_size(X_train, y_train, X_val, y_val):
     print("Best validation RMSE:", round(best_rmse, 4))
     return best_size
 
+'''
+graph_model_comparison compares the MAE and RMSE of all prediction models.
+'''
+def graph_model_comparison(model_names, model_results):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    mae_values = []
+    rmse_values = []
+
+    for result in model_results:
+        mae_values.append(result[0])
+        rmse_values.append(result[1])
+
+    positions = np.arange(len(model_names))
+    width = 0.35
+
+    plt.figure(figsize=(12, 6))
+
+    plt.bar(positions - width/2, mae_values, width, label="MAE", color="steelblue")
+
+    plt.bar(positions + width/2, rmse_values, width, label="RMSE", color="orange")
+
+    plt.xticks(positions, model_names, rotation=15)
+    plt.xlabel("Prediction Models")
+    plt.ylabel("Prediction Error (Moves)")
+    plt.title("Part 2 - Model Performance Comparison")
+    plt.legend()
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_model_comparison.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph1 saved:", output_path)
+
+'''
+graph_r_squared compares the R-squared values of all prediction models.
+'''
+def graph_r_squared(model_names, model_results):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    r_squared_values = []
+
+    for result in model_results:
+        r_squared_values.append(result[2])
+
+    plt.figure(figsize=(12, 6))
+
+    bars = plt.bar(model_names, r_squared_values,
+                   color="steelblue")
+
+    for bar, value in zip(bars, r_squared_values):
+        plt.text(
+            bar.get_x() + bar.get_width()/2,
+            value,
+            f"{value:.3f}",
+            ha="center",
+            va="bottom" if value >= 0 else "top"
+        )
+
+    plt.axhline(y=0, color="black", linewidth=1)
+    plt.xticks(rotation=15)
+    plt.xlabel("Prediction Models")
+    plt.ylabel("R-squared")
+    plt.title("Part 2 - R-squared Comparison")
+    plt.margins(y=0.15)
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_r_squared.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph2 saved:", output_path)
+
+'''
+graph_actual_vs_predicted compares the actual remaining moves with the predicted remaining moves.
+'''
+def graph_actual_vs_predicted(y_actual, y_predicted, model_name):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    plt.figure(figsize=(8, 6))
+
+    plt.scatter(y_actual, y_predicted,
+                alpha=0.3, color="steelblue",
+                label="Predictions")
+
+    minimum = min(np.min(y_actual), np.min(y_predicted))
+    maximum = max(np.max(y_actual), np.max(y_predicted))
+
+    # Perfect prediction reference line
+    plt.plot([minimum, maximum],
+             [minimum, maximum],
+             color="red",
+             linestyle="--",
+             label="Perfect Prediction")
+
+    plt.xlabel("Actual Remaining Moves")
+    plt.ylabel("Predicted Remaining Moves")
+    plt.title("Part 2 - Actual vs. Predicted Moves\n" + model_name)
+    plt.legend()
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_actual_vs_predicted.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph3 saved:", output_path)
+
+'''
+graph_random_splits compares the test RMSE across different random dataset splits.
+'''
+def graph_random_splits(seeds, results):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    seed_labels = []
+
+    for seed in seeds:
+        seed_labels.append(str(seed))
+
+    average_rmse = np.mean(results)
+
+    plt.figure(figsize=(8, 6))
+
+    bars = plt.bar(seed_labels, results,
+                   color="steelblue")
+
+    for bar, value in zip(bars, results):
+        plt.text( bar.get_x() + bar.get_width()/2, bar.get_height(), f"{value:.2f}", ha="center", va="bottom" )
+
+    plt.axhline( y=average_rmse, color="red", linestyle="--", label=f"Average RMSE: {average_rmse:.2f}")
+
+    plt.xlabel("Random Seed")
+    plt.ylabel("Test RMSE (Moves)")
+    plt.title("Part 2 - Repeated Random Splits")
+    plt.legend()
+    plt.margins(y=0.15)
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_random_splits.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph4 saved:", output_path)
+
+'''
+graph_training_loss shows how the linear regression training loss changes during gradient descent.
+'''
+def graph_training_loss(losses):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    iterations = np.arange(1, len(losses) + 1)
+
+    plt.figure(figsize=(8, 6))
+
+    plt.plot(iterations, losses, color="steelblue", label="Training Loss")
+
+    plt.xlabel("Iteration")
+    plt.ylabel("Mean Squared Error")
+    plt.title("Part 2 - Linear Regression Training Loss")
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_training_loss.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph4 saved:", output_path)
+
+'''
+graph_feature_weights displays the learned weights of the six features used by linear regression.
+'''
+def graph_feature_weights(weights):
+    GRAPH_FOLDER.mkdir(parents=True, exist_ok=True)
+
+    feature_names = [
+        "Maximum Probability",
+        "Location Uncertainty",
+        "Possible Locations",
+        "Distance to Highest Probability",
+        "Weighted Average Distance",
+        "Nearby Probability"
+    ]
+
+    # Exclude the intercept
+    feature_weights = weights[1:]
+
+    colors = []
+
+    for weight in feature_weights:
+        if weight >= 0:
+            colors.append("steelblue")
+        else:
+            colors.append("orange")
+
+    plt.figure(figsize=(10, 6))
+
+    plt.barh(feature_names, feature_weights, color=colors)
+
+    plt.axvline(x=0, color="black", linewidth=1)
+    plt.xlabel("Learned Weight")
+    plt.ylabel("Features")
+    plt.title("Part 2 - Linear Regression Feature Weights")
+    plt.tight_layout()
+
+    output_path = GRAPH_FOLDER / "part2_feature_weights.png"
+    plt.savefig(output_path)
+    plt.close()
+
+    print("Graph4 saved:", output_path)
+
+
+
 if __name__ == "__main__":
     # Prepare training, validation and testing data 
     X_train, X_val, X_test, y_train, y_val, y_test, mean, std_dev = prepare_data()
@@ -355,12 +575,12 @@ if __name__ == "__main__":
     # Baseline Predictor 
     print("\nBaseline Predictor")
     baseline_predictions = baseline_predictor(y_train, y_test)
-    evaluate_model(y_test, baseline_predictions)
+    baseline_results = evaluate_model(y_test, baseline_predictions)
 
     # Random Predictor 
     print("\nRandom Predictor")
     random_predictions = random_predictor(y_train, y_test)
-    evaluate_model(y_test, random_predictions)
+    random_results = evaluate_model(y_test, random_predictions)
 
     # Linear Regression using gradient descent 
     print("\nLinear Regression - Gradient Descent")
@@ -368,7 +588,7 @@ if __name__ == "__main__":
     # Predict remaining moves
     predictions = predict(X_test, weights)
     # Evaluate linear regression model
-    evaluate_model(y_test, predictions)
+    linear_results = evaluate_model(y_test, predictions)
     print("Initial training loss:", round(losses[0], 4))
     print("Final training loss:", round(losses[-1], 4))
 
@@ -376,17 +596,17 @@ if __name__ == "__main__":
     print("\nLinear Regression - Normal Equations")
     normal_weights = linear_regression_normal(X_train, y_train) 
     normal_predictions = predict(X_test, normal_weights)
-    evaluate_model(y_test, normal_predictions)
+    normal_results = evaluate_model(y_test, normal_predictions)
 
     # Ridge regression
     print("\nRidge Regression")
     ridge_weights, best_penalty = choose_ridge_penalty(X_train, y_train, X_val, y_val)
     ridge_predictions = predict(X_test, ridge_weights)
-    evaluate_model(y_test, ridge_predictions)
+    ridge_results = evaluate_model(y_test, ridge_predictions)
 
     # Repeated Random Splits 
     print("\nRepeated Random Splits")
-    repeat_random_splits()
+    seeds, split_results = repeat_random_splits()
 
     # Neural Network
     print("\nNeural Network")
@@ -396,7 +616,7 @@ if __name__ == "__main__":
     nn_predictions = neural_network_predict(nn_model, X_test, y_mean, y_std)
     # Evaluate neural network 
     print("\nNeural Network Test Results")
-    evaluate_model(y_test, nn_predictions)
+    nn_results = evaluate_model(y_test, nn_predictions)
     torch.save({
         "model_state": nn_model.state_dict(),
         "hidden_size": best_size,
@@ -404,7 +624,9 @@ if __name__ == "__main__":
         "std_dev": std_dev.tolist(),
         "y_mean": y_mean,
         "y_std": y_std
-    }, "trained_model.pth")
+    }, Path(__file__).parent / "trained_model.pth")
+
+
 
     print("\nLearned Weights:")
     feature_names = ["Intercept", "Maximum probability", "Location uncertainty", "Possible locations", 
@@ -412,3 +634,17 @@ if __name__ == "__main__":
     
     for name, weight in zip(feature_names, weights):
         print(name, ":", round(float(weight), 4))
+
+    # Generate Part 2 Graphs
+    print("\nGenerating Part 2 Graphs")
+    model_names = [ "Baseline", "Random", "Linear GD", "Linear LS", "Ridge", "Neural Network"]
+    model_results = [ baseline_results, random_results, linear_results, normal_results, ridge_results, nn_results]
+    graph_model_comparison(model_names, model_results)
+    graph_r_squared(model_names, model_results)
+    graph_actual_vs_predicted( y_test, normal_predictions, "Linear Regression - Least Squares")
+    graph_random_splits(seeds, split_results)
+    graph_training_loss(losses)
+    graph_feature_weights(normal_weights)
+
+    print("\nDebug: Part 2 graphs Saved")
+
