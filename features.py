@@ -20,7 +20,7 @@ extract_features extracts six meaningful features
 from the current state of the LocatorBot.
 
 1. Maximum probability
-2. Entropy
+2. Location uncertainty
 3. Number of possible locations
 4. Distance to highest probability location
 5. Probability-weighted average distance
@@ -36,9 +36,9 @@ def extract_features(state):
     # Feature 1: Maximum probability
     max_probability = np.max(probabilities)
 
-    # Feature 2: Entropy
+    # Feature 2: Location uncertainty (higher when probability is spread across more cells)
     positive_probs = probabilities[probabilities > 0]
-    entropy = -np.sum(positive_probs * np.log(positive_probs))
+    location_uncertainty = -np.sum(positive_probs * np.log(positive_probs))
 
     # Feature 3: Number of possible locations
     possible_locations = np.count_nonzero(probabilities)
@@ -77,7 +77,7 @@ def extract_features(state):
             nearby_probability += probabilities[r][c]
 
     return np.array([
-        max_probability, entropy,
+        max_probability, location_uncertainty,
         possible_locations, max_distance,
         weighted_distance, nearby_probability
     ], dtype=np.float32)
@@ -196,7 +196,7 @@ if __name__ == "__main__":
 
         feature_names = [
             "Maximum probability",
-            "Entropy",
+            "Location uncertainty",
             "Possible locations",
             "Distance to highest probability",
             "Weighted average distance",

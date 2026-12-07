@@ -17,7 +17,7 @@ GRAPH_FOLDER = Path(__file__).parent / "graphs"
 
 FEATURE_NAMES = [
     "Maximum Probability",
-    "Entropy",
+    "Location Uncertainty",
     "Possible Locations",
     "Distance to Highest Probability",
     "Weighted Average Distance",
@@ -274,7 +274,7 @@ def train_classifier(X_train, y_train):
     plt.figure(figsize=(8, 5))
     plt.plot(losses)
     plt.xlabel("Epoch")
-    plt.ylabel("Binary Cross-Entropy Loss")
+    plt.ylabel("Classification Loss")
     plt.title("Classifier Training Loss")
     plt.tight_layout()
 

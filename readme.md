@@ -21,7 +21,7 @@ This file converts the collected states into meaningful numerical features.
 1. Loads the dataset from `episodes.npy`.
 2. Reduces the original 802 input values into six numerical features:
    - Maximum probability
-   - Entropy
+   - Location uncertainty (how spread out the possible-location probabilities are)
    - Number of possible locations
    - Distance to the highest probability location
    - Probability-weighted average distance

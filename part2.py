@@ -80,7 +80,7 @@ def prepare_data():
     print("\nTesting data")
     print("Testing states:", len(X_test))
 
-    return X_train, X_val, X_test, y_train, y_val, y_test
+    return X_train, X_val, X_test, y_train, y_val, y_test,  mean, std_dev
 
 '''
 baseline_predictor predicts the same number of remaining moves for every state.
@@ -350,7 +350,7 @@ def compare_hidden_size(X_train, y_train, X_val, y_val):
 
 if __name__ == "__main__":
     # Prepare training, validation and testing data 
-    X_train, X_val, X_test, y_train, y_val, y_test = prepare_data()
+    X_train, X_val, X_test, y_train, y_val, y_test, mean, std_dev = prepare_data()
     
     # Baseline Predictor 
     print("\nBaseline Predictor")
@@ -397,9 +397,17 @@ if __name__ == "__main__":
     # Evaluate neural network 
     print("\nNeural Network Test Results")
     evaluate_model(y_test, nn_predictions)
+    torch.save({
+        "model_state": nn_model.state_dict(),
+        "hidden_size": best_size,
+        "mean": mean.tolist(),
+        "std_dev": std_dev.tolist(),
+        "y_mean": y_mean,
+        "y_std": y_std
+    }, "trained_model.pth")
 
     print("\nLearned Weights:")
-    feature_names = ["Intercept", "Maximum probability", "Entropy", "Possible locations", 
+    feature_names = ["Intercept", "Maximum probability", "Location uncertainty", "Possible locations", 
                      "Distance to highest probability", "Weighted average distance", "Nearby probability"]
     
     for name, weight in zip(feature_names, weights):
